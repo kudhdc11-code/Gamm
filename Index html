@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2-Phone Motion Arcade</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #090d16;
+      color: #f8fafc;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .screen { display: none; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+    .active { display: flex; }
+    h1 { font-size: 1.7rem; margin-bottom: 8px; text-align: center; color: #38bdf8; }
+    p { font-size: 0.95rem; color: #94a3b8; text-align: center; margin-bottom: 18px; max-width: 340px; }
+    .btn {
+      width: 100%; max-width: 300px; padding: 15px 18px; margin: 8px 0;
+      border: none; border-radius: 12px; font-size: 1.05rem; font-weight: 700;
+      cursor: pointer; transition: transform 0.08s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-host { background: #2563eb; color: #fff; }
+    .btn-ctrl { background: #10b981; color: #052e16; }
+    .btn-small { width: auto; padding: 8px 14px; font-size: 0.9rem; margin: 0 4px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }
+    .btn-small.selected { background: #38bdf8; color: #082f49; border-color: #38bdf8; }
+    input {
+      width: 100%; max-width: 240px; padding: 14px; border-radius: 10px;
+      border: 2px solid #334155; background: #0f172a; color: #fff;
+      font-size: 1.5rem; text-align: center; letter-spacing: 4px; text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .code-badge {
+      font-size: 2rem; font-weight: 800; letter-spacing: 6px;
+      background: #1e293b; padding: 8px 18px; border-radius: 12px;
+      border: 2px solid #38bdf8; color: #38bdf8; margin: 8px 0;
+    }
+    #hud {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: auto; z-index: 10; flex-wrap: wrap; gap: 6px;
+    }
+    #status { font-size: 0.85rem; color: #fbbf24; font-weight: 600; }
+    #scoreBox { font-size: 1.1rem; font-weight: 800; color: #4ade80; }
+    canvas { width: 100%; height: 100%; display: block; background: radial-gradient(circle at 50% 40%, #111827, #020617); }
+    .fire-btn {
+      width: 82vw; height: 42vh; max-width: 340px; border-radius: 24px;
+      border: 4px solid #ef4444; background: rgba(239, 68, 68, 0.25);
+      color: #fff; font-size: 2rem; font-weight: 900; margin-top: 16px;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: manipulation;
+    }
+    .fire-btn:active { background: #ef4444; }
+    .ctrl-info { font-size: 0.9rem; color: #94a3b8; margin-top: 10px; text-align: center; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. HOME / ROLE SELECT -->
+  <div id="homeScreen" class="screen active">
+    <h1>2-Phone Motion Arcade</h1>
+    <p>फ़ोन 1 को स्क्रीन बनाएँ (चाहें तो TV पर मिरर करें) और फ़ोन 2 को हाथ वाला मोशन कंट्रोलर।</p>
+    <button class="btn btn-host" onclick="startHost()">📺 फ़ोन 1: गेम स्क्रीन (Host)</button>
+    <button class="btn btn-ctrl" onclick="showJoin()">🎮 फ़ोन 2: मोशन कंट्रोलर (Join)</button>
+  </div>
+
+  <!-- 2. HOST / GAME SCREEN -->
+  <div id="hostScreen" class="screen" style="padding:0;">
+    <div id="hud">
+      <div>
+        <span id="roomLabel" style="font-weight:700;color:#38bdf8;">रूम: ----</span> |
+        <span id="status">कंट्रोलर का इंतज़ार...</span>
+      </div>
+      <div>
+        <button class="btn btn-small selected" id="m-saber" onclick="setMode('saber')">⚔️ Saber</button>
+        <button class="btn btn-small" id="m-jet" onclick="setMode('jet')">✈️ Jet</button>
+        <button class="btn btn-small" id="m-gun" onclick="setMode('gun')">🎯 Gun</button>
+      </div>
+      <div id="scoreBox">Score: 0</div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+    <div id="waitingOverlay" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(2,6,23,0.85);z-index:5;">
+      <p style="font-size:1.1rem;color:#e2e8f0;margin-bottom:4px;">फ़ोन 2 में यह रूम कोड डालें:</p>
+      <div id="bigCode" class="code-badge">----</div>
+      <p style="font-size:0.85rem;color:#94a3b8;">दोनों फ़ोन पर इंटरनेट चालू रखें</p>
+    </div>
+  </div>
+
+  <!-- 3. CONTROLLER JOIN -->
+  <div id="joinScreen" class="screen">
+    <h1>कंट्रोलर जोड़ें</h1>
+    <p>फ़ोन 1 की स्क्रीन पर दिख रहा 4-अक्षर का कोड यहाँ लिखें।</p>
+    <input id="codeInput" maxlength="4" placeholder="ABCD" />
+    <button class="btn btn-ctrl" onclick="connectController()">Connect & Enable Motion</button>
+    <p id="joinMsg" style="margin-top:10px;color:#fbbf24;"></p>
+  </div>
+
+  <!-- 4. CONTROLLER ACTIVE -->
+  <div id="ctrlScreen" class="screen">
+    <h1>कंट्रोलर कनेक्टेड ✅</h1>
+    <p id="ctrlStatus">फ़ोन को हाथ में मज़बूती से पकड़कर घुमाएँ</p>
+    <div class="fire-btn" id="fireBtn">FIRE / SLASH</div>
+    <button class="btn btn-small" style="margin-top:14px;" onclick="recenter()">Center / Reset Aim</button>
+    <div class="ctrl-info" id="sensorReadout">x: 0 | y: 0</div>
+  </div>
+
+<script>
+  const PEER_PREFIX = "mgame2p-";
+  let peer = null, conn = null;
+  let isHost = false;
+  let gameMode = "saber"; // saber | jet | gun
+  let score = 0;
+
+  // Motion state received by host
+  let input = { x: 0.5, y: 0.5, vx: 0, vy: 0, fire: false, tilt: 0 };
+  let baseAlpha = null, baseBeta = null;
+  let curAlpha = 0, curBeta = 0, curGamma = 0;
+  let prevX = 0.5, prevY = 0.5;
+
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  }
+
+  function makeCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let out = "";
+    for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  // ================= HOST LOGIC =================
+  function startHost() {
+    isHost = true;
+    showScreen('hostScreen');
+    const code = makeCode();
+    document.getElementById('roomLabel').innerText = "रूम: " + code;
+    document.getElementById('bigCode').innerText = code;
+
+    peer = new Peer(PEER_PREFIX + code);
+    peer.on('open', () => {
+      document.getElementById('status').innerText = "कंट्रोलर का इंतज़ार...";
+    });
+    peer.on('connection', c => {
+      conn = c;
+      document.getElementById('status').innerText = "कंट्रोलर जुड़ा ✅";
+      document.getElementById('waitingOverlay').style.display = "none";
+      conn.on('data', data => {
+        if (data.type === 'motion') {
+          input.vx = data.x - prevX;
+          input.vy = data.y - prevY;
+          prevX = data.x;
+          prevY = data.y;
+          input.x = data.x;
+          input.y = data.y;
+          input.tilt = data.tilt || 0;
+        }
+        if (data.type === 'fire') {
+          input.fire = data.pressed;
+          if (data.pressed) handleFire();
+        }
+      });
+      conn.on('close', () => {
+        document.getElementById('status').innerText = "कंट्रोलर हट गया";
+        document.getElementById('waitingOverlay').style.display = "flex";
+      });
+    });
+    initCanvas();
+  }
+
+  function setMode(m) {
+    gameMode = m;
+    score = 0;
+    entities = [];
+    document.getElementById('scoreBox').innerText = "Score: 0";
+    ['saber','jet','gun'].forEach(id => {
+      document.getElementById('m-' + id).classList.toggle('selected', id === m);
+    });
+  }
+
+  // ================= GAME ENGINE =================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0;
+  let entities = [];
+  let bullets = [];
+  let trail = [];
+  let lastSpawn = 0;
+
+  function initCanvas() {
+    resize();
+    window.addEventListener('resize', resize);
+    requestAnimationFrame(loop);
+  }
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+
+  function handleFire() {
+    if (gameMode === 'jet') {
+      const px = input.x * W;
+      bullets.push({ x: px, y: H - 80, r: 6, vy: -14 });
+    } else if (gameMode === 'gun') {
+      const ax = input.x * W, ay = input.y * H;
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        const d = Math.hypot(e.x - ax, e.y - ay);
+        if (d < e.r + 18) {
+          entities.splice(i, 1);
+          score += 10;
+          document.getElementById('scoreBox').innerText = "Score: " + score;
+        }
+      }
+    }
+  }
+
+  function spawnEntity(now) {
+    if (now - lastSpawn < (gameMode === 'saber' ? 900 : 1000)) return;
+    lastSpawn = now;
+    if (gameMode === 'saber') {
+      entities.push({
+        x: 60 + Math.random() * (W - 120),
+        y: -30,
+        r: 28,
+        vy: 3.2 + Math.random() * 2.2,
+        color: Math.random() > 0.5 ? '#ef4444' : '#3b82f6'
+      });
+    } else if (gameMode === 'jet') {
+      entities.push({
+        x: 40 + Math.random() * (W - 80),
+        y: -30,
+        r: 24,
+        vy: 4 + Math.random() * 2.5,
+        color: '#f59e0b'
+      });
+    } else if (gameMode === 'gun') {
+      entities.push({
+        x: 60 + Math.random() * (W - 120),
+        y: 90 + Math.random() * (H - 180),
+        r: 30,
+        life: 160,
+        color: '#ec4899'
+      });
+    }
+  }
+
+  function loop(now) {
+    ctx.clearRect(0, 0, W, H);
+    spawnEntity(now);
+
+    const cx = input.x * W;
+    const cy = input.y * H;
+
+    if (gameMode === 'saber') {
+      // Saber trail
+      trail.push({ x: cx, y: cy, t: 10 });
+      if (trail.length > 14) trail.shift();
+      ctx.lineCap = 'round';
+      for (let i = 1; i < trail.length; i++) {
+        ctx.strokeStyle = `rgba(56, 189, 248, ${i / trail.length})`;
+        ctx.lineWidth = (i / trail.length) * 14;
+        ctx.beginPath();
+        ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+        ctx.lineTo(trail[i].x, trail[i].y);
+        ctx.stroke();
+      }
+      // Falling beat blocks
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        e.y += e.vy;
+        ctx.fillStyle = e.color;
+        ctx.fillRect(e.x - e.r, e.y - e.r, e.r * 2, e.r * 2);
+        const d = Math.hypot(e.x - cx, e.y - cy);
+        if (d < e.r + 28) {
+          entities.splice(i, 1);
+          score += 10;
+          document.getElementById('scoreBox').innerText = "Score: " + score;
+        } else if (e.y > H + 50) {
+          entities.splice(i, 1);
+        }
+      }
+    } else if (gameMode === 'jet') {
+      const px = Math.max(30, Math.min(W - 30, cx));
+      const py = H - 70;
+      // Draw jet
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(input.tilt * 0.02);
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(0, -28);
+      ctx.lineTo(24, 20);
+      ctx.lineTo(0, 10);
+      ctx.lineTo(-24, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      // Bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.y += b.vy;
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (b.y < -20) bullets.splice(i, 1);
+      }
+      // Enemies
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        e.y += e.vy;
+        ctx.fillStyle = e.color;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        // Bullet hit
+        let hit = false;
+        for (let j = bullets.length - 1; j >= 0; j--) {
+          if (Math.hypot(e.x - bullets[j].x, e.y - bullets[j].y) < e.r + bullets[j].r) {
+            bullets.splice(j, 1);
+            entities.splice(i, 1);
+            score += 10;
+            document.getElementById('scoreBox').innerText = "Score: " + score;
+            hit = true;
+            break;
+          }
+        }
+        if (!hit && e.y > H + 40) entities.splice(i, 1);
+      }
+    } else if (gameMode === 'gun') {
+      // Targets
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        e.life--;
+        ctx.strokeStyle = e.color;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        if (e.life <= 0) entities.splice(i, 1);
+      }
+      // Crosshair
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, cy); ctx.lineTo(cx + 32, cy);
+      ctx.moveTo(cx, cy - 32); ctx.lineTo(cx, cy + 32);
+      ctx.stroke();
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // ================= CONTROLLER LOGIC =================
+  function showJoin() { showScreen('joinScreen'); }
+
+  async function connectController() {
+    const code = document.getElementById('codeInput').value.trim().toUpperCase();
+    const msg = document.getElementById('joinMsg');
+    if (code.length !== 4) { msg.innerText = "4 अक्षर का कोड सही से डालें"; return; }
+
+    // iOS motion permission if needed
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') { msg.innerText = "Motion permission नहीं मिली"; return; }
+      } catch (e) {}
+    }
+
+    msg.innerText = "कनेक्ट हो रहा है...";
+    peer = new Peer();
+    peer.on('open', () => {
+      conn = peer.connect(PEER_PREFIX + code);
+      conn.on('open', () => {
+        showScreen('ctrlScreen');
+        startSensors();
+      });
+      conn.on('error', () => { msg.innerText = "कनेक्ट नहीं हुआ, कोड चेक करें"; });
+    });
+  }
+
+  function recenter() {
+    baseAlpha = curAlpha;
+    baseBeta = curBeta;
+  }
+
+  function startSensors() {
+    window.addEventListener('deviceorientation', e => {
+      curAlpha = e.alpha || 0;
+      curBeta = e.beta || 0;
+      curGamma = e.gamma || 0;
+      if (baseAlpha === null) { baseAlpha = curAlpha; baseBeta = curBeta; }
+
+      let dAlpha = curAlpha - baseAlpha;
+      if (dAlpha > 180) dAlpha -= 360;
+      if (dAlpha < -180) dAlpha += 360;
+      const dBeta = curBeta - baseBeta;
+
+      // Map motion to 0..1 screen coords
+      const x = Math.max(0, Math.min(1, 0.5 - dAlpha / 60));
+      const y = Math.max(0, Math.min(1, 0.5 - dBeta / 50));
+
+      document.getElementById('sensorReadout').innerText =
+        `x: ${x.toFixed(2)} | y: ${y.toFixed(2)}`;
+
+      if (conn && conn.open) {
+        conn.send({ type: 'motion', x, y, tilt: curGamma });
+      }
+    });
+
+    const fireBtn = document.getElementById('fireBtn');
+    const sendFire = (pressed) => {
+      if (conn && conn.open) conn.send({ type: 'fire', pressed });
+    };
+    fireBtn.addEventListener('touchstart', e => { e.preventDefault(); sendFire(true); });
+    fireBtn.addEventListener('touchend', e => { e.preventDefault(); sendFire(false); });
+    fireBtn.addEventListener('mousedown', () => sendFire(true));
+    fireBtn.addEventListener('mouseup', () => sendFire(false));
+  }
+</script>
+</body>
+</html>
